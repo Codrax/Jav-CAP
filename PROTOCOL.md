@@ -51,18 +51,22 @@ the `knowledge` capability. The proxy keeps the last copy and asks the sync serv
 `knowledge.get {"hash":"<proxy's hash>"}`; it answers `{"unchanged":true}` or the whole object above.
 So clients check by hash on every prompt and only the hash crosses the network while nothing changes.
 
-## Brains (Jav instances talking to each other)
-Brains are clients: they log in with the password like any client, no `cap.conf` entry.
-```
-POST /brains/hello        {id, name, device}         → {ok, peers: [BrainPeer]}   every ~10 s; online while seen in the last 30 s
-GET  /brains                                         → [BrainPeer]                the brains online
-POST /brains/<id>/message {from, text, data?}        → {ok, id}                   into that brain's inbox; 404 if it isn't online
-GET  /brains/<id>/inbox?wait=25000                   → [BrainMessage]             long poll: waits for messages, [] on timeout
-POST /brains/claim        {id, score}                → {lead, winner, winnerName, claims}
-```
-`BrainPeer`: `id, name, device, since, lastSeen`. `BrainMessage`: `id, from, fromName, to, text, data?, sentAt`.
+## Brains (Jav instances)
+Javs are **devices** of the proxy: an entry in `cap.conf` each (`[uuid] name= key=`, the brain prints its block on
+first start and shows it in its debug UI), linked over the `/device` WebSocket like any device, with capability `ai`:
 
-**Wake referee** (`/brains/claim`): every brain that heard the wake word claims it with the wake word's score.
-Claims within 400 ms of the first are one round; the highest score leads (ties: the earliest claim), the others
-get `lead: false` and stay out of that conversation. A brain alone online leads at once. The call blocks until
-the round is decided (≤ 400 ms), long before the owner stops talking.
+| action | args | result |
+|---|---|---|
+| `ai.tell` | `text, from?` | `{delivered}`: a message; that Jav tells its owner or acts on it |
+| `ai.ask` | `text` | `{answer}`: that Jav thinks it through and answers (≤ 2 min) |
+| `ai.info` | – | `{name, device, model, processor, state}` |
+
+Called like any device action (`POST /client/clients/<uuid>/control`). Brains see each other in `/client/clients`.
+
+```
+GET  /client/brains                         → [DeviceStatus]   the Javs linked right now
+POST /client/brains/claim  {id, score}      → {lead, winner, winnerName, claims}
+```
+**Wake referee** (`/brains/claim`, `id` = the brain's device uuid): every brain that heard the wake word claims it
+with the wake word's score. Claims within 400 ms of the first are one round; the highest score leads (ties: the
+earliest), the others stay out of that conversation. A brain with no other Jav linked leads at once.

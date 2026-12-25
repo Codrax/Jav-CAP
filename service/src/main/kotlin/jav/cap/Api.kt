@@ -64,8 +64,11 @@ class ClientApi(
 ) {
     private data class Session(val expiresAt: Long, val from: String)
     private val tokens = ConcurrentHashMap<String, Session>()
-    /** Brains talking to each other, and the wake referee (BrainBus). */
-    val brains = BrainBus()
+    /** The wake referee. Brains are devices with the "ai" capability. */
+    val brains = BrainBus(
+        othersOnline = { id -> hub.devices.value.values.count { it.connected && "ai" in it.capabilities && it.uuid != id.lowercase() } },
+        nameOf = { id -> hub.devices.value[id.lowercase()]?.name ?: id },
+    )
     private val random = SecureRandom()
     @Volatile private var failures = 0
     @Volatile private var lockedUntil = 0L
@@ -219,38 +222,18 @@ class ClientApi(
 
     private fun brainsApi(ex: Req, parts: List<String>, method: String) {
         fun body() = runCatching { LinkJson.parseToJsonElement(ex.body.decodeToString()).jsonObject }.getOrNull() ?: JsonObject(emptyMap())
-        fun s(o: JsonObject, k: String) = o[k]?.jsonPrimitive?.content
         when {
-            parts.size == 2 && parts[1] == "hello" && method == "POST" -> {
-                val b = body()
-                val id = s(b, "id") ?: return send(ex, 400, err("missing id"))
-                val isNew = brains.online().none { it.id == id }
-                val p = brains.hello(id, s(b, "name") ?: id, s(b, "device").orEmpty())
-                if (isNew) log(LogLevel.INFO, "Brain online: ${p.name}")
-                send(ex, 200, obj("ok" to true, "peers" to LinkJson.encodeToJsonElement(ListSerializer(BrainPeer.serializer()), brains.online())))
-            }
-            parts.size == 1 && method == "GET" ->
-                send(ex, 200, LinkJson.encodeToJsonElement(ListSerializer(BrainPeer.serializer()), brains.online()))
+            // The Javs linked right now (devices with the "ai" capability).
+            parts.size == 1 && method == "GET" -> send(ex, 200, LinkJson.encodeToJsonElement(ListSerializer(DeviceStatus.serializer()),
+                hub.devices.value.values.filter { it.connected && "ai" in it.capabilities }.sortedBy { it.name }))
             parts.size == 2 && parts[1] == "claim" && method == "POST" -> {
                 val b = body()
-                val id = s(b, "id") ?: return send(ex, 400, err("missing id"))
-                val v = brains.claim(id, s(b, "score")?.toDoubleOrNull() ?: 0.0)
+                val id = b["id"]?.jsonPrimitive?.content ?: return send(ex, 400, err("missing id"))
+                val v = brains.claim(id, b["score"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: 0.0)
                 if (v.claims > 1) log(LogLevel.INFO, "Wake heard by ${v.claims} brains: ${v.winnerName} answers")
                 send(ex, 200, LinkJson.encodeToJsonElement(WakeVerdict.serializer(), v))
             }
-            parts.size == 3 && parts[2] == "message" && method == "POST" -> {
-                val b = body()
-                val m = try { brains.send(s(b, "from") ?: return send(ex, 400, err("missing from")), parts[1], s(b, "text").orEmpty(), b["data"] as? JsonObject) }
-                    catch (e: NoSuchElementException) { return send(ex, 404, err(e.message ?: "not online")) }
-                    catch (e: IllegalArgumentException) { return send(ex, 400, err(e.message ?: "bad message")) }
-                log(LogLevel.INFO, "Message ${m.fromName} → ${brains.online().firstOrNull { it.id == m.to }?.name ?: m.to}")
-                send(ex, 200, obj("ok" to true, "id" to m.id))
-            }
-            parts.size == 3 && parts[2] == "inbox" && method == "GET" -> {
-                val wait = ex.rawQuery.orEmpty().split('&').firstOrNull { it.startsWith("wait=") }?.substringAfter('=')?.toLongOrNull() ?: 25_000
-                send(ex, 200, LinkJson.encodeToJsonElement(ListSerializer(BrainMessage.serializer()), brains.receive(parts[1], wait)))
-            }
-            else -> send(ex, 404, err("unknown brains endpoint"))
+            else -> send(ex, 404, err("unknown brains endpoint (Javs are devices now: ai.tell / ai.ask through /client/clients/<uuid>/control)"))
         }
     }
 
