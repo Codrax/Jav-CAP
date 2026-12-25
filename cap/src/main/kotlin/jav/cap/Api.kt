@@ -35,6 +35,8 @@ class ClientApi(
 ) {
     private data class Session(val expiresAt: Long, val from: String)
     private val tokens = ConcurrentHashMap<String, Session>()
+    /** Brains talking to each other, and the wake referee (BrainBus). */
+    val brains = BrainBus()
     private val random = SecureRandom()
     @Volatile private var failures = 0
     @Volatile private var lockedUntil = 0L
@@ -75,6 +77,7 @@ class ClientApi(
                 send(ex, 200, LinkJson.encodeToJsonElement(ListSerializer(DeviceStatus.serializer()), hub.devices.value.values.sortedBy { it.name }))
             path == "/unknown" && method == "GET" ->
                 send(ex, 200, LinkJson.encodeToJsonElement(ListSerializer(UnknownDevice.serializer()), hub.unknown.value))
+            parts.firstOrNull() == "brains" -> brainsApi(ex, parts, method)
             path == "/knowledge" && method == "GET" -> knowledge(ex, ex.requestURI.rawQuery.orEmpty()
                 .split('&').firstOrNull { it.startsWith("hash=") }?.substringAfter('=')?.let { java.net.URLDecoder.decode(it, Charsets.UTF_8) }.orEmpty())
             parts.size == 2 && parts[0] == "clients" && method == "GET" -> {
@@ -147,6 +150,45 @@ class ClientApi(
             return
         }
         send(ex, 200, k)
+    }
+
+    // ---- brains: presence, messages between them, who answers a shared wake word -------------------------
+
+    private fun brainsApi(ex: HttpExchange, parts: List<String>, method: String) {
+        fun body() = runCatching { LinkJson.parseToJsonElement(ex.requestBody.readBytes().decodeToString()).jsonObject }.getOrNull() ?: JsonObject(emptyMap())
+        fun s(o: JsonObject, k: String) = o[k]?.jsonPrimitive?.content
+        when {
+            parts.size == 2 && parts[1] == "hello" && method == "POST" -> {
+                val b = body()
+                val id = s(b, "id") ?: return send(ex, 400, err("missing id"))
+                val isNew = brains.online().none { it.id == id }
+                val p = brains.hello(id, s(b, "name") ?: id, s(b, "device").orEmpty())
+                if (isNew) log(LogLevel.INFO, "Brain online: ${p.name}")
+                send(ex, 200, obj("ok" to true, "peers" to LinkJson.encodeToJsonElement(ListSerializer(BrainPeer.serializer()), brains.online())))
+            }
+            parts.size == 1 && method == "GET" ->
+                send(ex, 200, LinkJson.encodeToJsonElement(ListSerializer(BrainPeer.serializer()), brains.online()))
+            parts.size == 2 && parts[1] == "claim" && method == "POST" -> {
+                val b = body()
+                val id = s(b, "id") ?: return send(ex, 400, err("missing id"))
+                val v = brains.claim(id, s(b, "score")?.toDoubleOrNull() ?: 0.0)
+                if (v.claims > 1) log(LogLevel.INFO, "Wake heard by ${v.claims} brains: ${v.winnerName} answers")
+                send(ex, 200, LinkJson.encodeToJsonElement(WakeVerdict.serializer(), v))
+            }
+            parts.size == 3 && parts[2] == "message" && method == "POST" -> {
+                val b = body()
+                val m = try { brains.send(s(b, "from") ?: return send(ex, 400, err("missing from")), parts[1], s(b, "text").orEmpty(), b["data"] as? JsonObject) }
+                    catch (e: NoSuchElementException) { return send(ex, 404, err(e.message ?: "not online")) }
+                    catch (e: IllegalArgumentException) { return send(ex, 400, err(e.message ?: "bad message")) }
+                log(LogLevel.INFO, "Message ${m.fromName} → ${brains.online().firstOrNull { it.id == m.to }?.name ?: m.to}")
+                send(ex, 200, obj("ok" to true, "id" to m.id))
+            }
+            parts.size == 3 && parts[2] == "inbox" && method == "GET" -> {
+                val wait = ex.requestURI.rawQuery.orEmpty().split('&').firstOrNull { it.startsWith("wait=") }?.substringAfter('=')?.toLongOrNull() ?: 25_000
+                send(ex, 200, LinkJson.encodeToJsonElement(ListSerializer(BrainMessage.serializer()), brains.receive(parts[1], wait)))
+            }
+            else -> send(ex, 404, err("unknown brains endpoint"))
+        }
     }
 
     private fun login(ex: HttpExchange, remote: String) {

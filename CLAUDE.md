@@ -9,7 +9,8 @@ actions: `../Jav-DCM/PROTOCOL.md`.
 cap/src/main/kotlin/jav/cap/
   CapConfig.kt      cap.conf (INI): [cap] + one [uuid] section per device; PBKDF2 password hash
   Hub.kt            DeviceHub: listens on 7721, dials devices that have host=, one link per uuid, status flow, unknown devices
-  Api.kt            ClientApi: JDK HttpsServer on 7720, tokens, /clients/<uuid>/control, audit log, /knowledge (hash-checked, cached)
+  Api.kt            ClientApi: JDK HttpsServer on 7720, tokens, /clients/<uuid>/control, audit log, /knowledge (hash-checked, cached), /brains
+  BrainBus.kt       brains talking to each other: presence, per-brain inboxes (long poll), wake referee
   CapDebugScreen.kt Compose debug UI (DebugTabs from Jav-DCM)
   Main.kt           headless / --debug-ui / --render-png; re-reads cap.conf every 2 s when it changes
 ```
@@ -31,4 +32,6 @@ java -cp "$(./gradlew -q :cap:printClasspath | tail -1)" jav.cap.MainKt --config
 - Ports: clients 7720, devices 7721 (devices listen on 7730).
 - The knowledge & personality sync server connects to the proxy as a peer with the `knowledge` capability;
   the proxy serves `GET /knowledge?hash=` from its copy (304 when unchanged). KnowledgeTest covers it.
+- Brains are clients (password), not cap.conf entries. BrainBus: presence via hello every ~10 s, inboxes,
+  and the wake referee (highest wake score within 400 ms answers, the others stay quiet). BrainBusTest.
 - The PC runs ufw: port 7720 must be allowed from the LAN for phones to reach the proxy.

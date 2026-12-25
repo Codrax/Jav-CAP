@@ -43,3 +43,19 @@ The sync server links to the proxy like a device (an entry in cap.conf, same TLS
 the `knowledge` capability. The proxy keeps the last copy and asks the sync server at most every 3 s with
 `knowledge.get {"hash":"<proxy's hash>"}`; it answers `{"unchanged":true}` or the whole object above.
 So clients check by hash on every prompt and only the hash crosses the network while nothing changes.
+
+## Brains (Jav instances talking to each other)
+Brains are clients: they log in with the password like any client, no `cap.conf` entry.
+```
+POST /brains/hello        {id, name, device}         → {ok, peers: [BrainPeer]}   every ~10 s; online while seen in the last 30 s
+GET  /brains                                         → [BrainPeer]                the brains online
+POST /brains/<id>/message {from, text, data?}        → {ok, id}                   into that brain's inbox; 404 if it isn't online
+GET  /brains/<id>/inbox?wait=25000                   → [BrainMessage]             long poll: waits for messages, [] on timeout
+POST /brains/claim        {id, score}                → {lead, winner, winnerName, claims}
+```
+`BrainPeer`: `id, name, device, since, lastSeen`. `BrainMessage`: `id, from, fromName, to, text, data?, sentAt`.
+
+**Wake referee** (`/brains/claim`): every brain that heard the wake word claims it with the wake word's score.
+Claims within 400 ms of the first are one round; the highest score leads (ties: the earliest claim), the others
+get `lead: false` and stay out of that conversation. A brain alone online leads at once. The call blocks until
+the round is decided (≤ 400 ms), long before the owner stops talking.
