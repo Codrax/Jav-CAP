@@ -1,0 +1,21 @@
+# Jav client access proxy (CAP). Copy to cap.conf, or just start the CAP: it writes one with a new password.
+[cap]
+id=home-proxy
+# password=change-me        # replaced by password_hash= on the next start
+client_host=0.0.0.0
+client_port=7720
+device_host=0.0.0.0
+device_port=7721
+token_hours=12
+
+# One section per device, named by the uuid the device shows on first start.
+# With host (and port, default 7730) the proxy connects to the device; without, it waits for the device to dial in.
+[00000000-0000-0000-0000-000000000000]
+name=Desktop
+host=192.168.1.10
+port=7730
+key=paste-the-device-key-here
+
+[11111111-1111-1111-1111-111111111111]
+name=Phone
+key=paste-the-device-key-here

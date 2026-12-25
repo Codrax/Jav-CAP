@@ -1,0 +1,11 @@
+.gradle/
+build/
+.kotlin/
+.idea/
+*.iml
+local.properties
+.DS_Store
+# The device list holds every device's key; the TLS key is the proxy's identity. Never commit.
+cap.conf
+*.p12
+cap-audit.log

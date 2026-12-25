@@ -1,0 +1,31 @@
+# Jav-CAP
+
+Part of **Jav** ("YOU-DEVICE"). Client access proxy: HTTPS API for clients + TLS links to every device
+control module (DCM). Architecture: `../CLAUDE.md`. Client API: **PROTOCOL.md**. Device link and
+actions: `../Jav-DCM/PROTOCOL.md`.
+
+## Layout
+```
+cap/src/main/kotlin/jav/cap/
+  CapConfig.kt      cap.conf (INI): [cap] + one [uuid] section per device; PBKDF2 password hash
+  Hub.kt            DeviceHub: listens on 7721, dials devices that have host=, one link per uuid, status flow, unknown devices
+  Api.kt            ClientApi: JDK HttpsServer on 7720, tokens, /clients/<uuid>/control, audit log
+  CapDebugScreen.kt Compose debug UI (DebugTabs from Jav-DCM)
+  Main.kt           headless / --debug-ui / --render-png; re-reads cap.conf every 2 s when it changes
+```
+Depends on `../Jav-DCM` through `includeBuild` (`jav.dcm:core` = link protocol + Ini, `jav.dcm:debug-ui`).
+
+## Commands
+```bash
+./gradlew :cap:run   |   ./gradlew :cap:runDebug
+java -cp "$(./gradlew -q :cap:printClasspath | tail -1)" jav.cap.MainKt --config /tmp/cap/cap.conf --verbose
+```
+
+## Decisions
+- The proxy is the source of truth for which devices it manages: uuid + key in cap.conf. A device
+  without an entry is refused and listed under /unknown.
+- cap.conf, `cap-tls.p12` and `cap-audit.log` are secrets or private: gitignored. Never commit them.
+- Tokens are in memory only: a restart logs every client out.
+- To harden later (from ../CLAUDE.md): per-client keys instead of one password, pin the CAP certificate
+  in clients, E2E client↔device.
+- Ports: clients 7720, devices 7721 (devices listen on 7730).
