@@ -7,5 +7,6 @@ local.properties
 .DS_Store
 # The device list holds every device's key; the TLS key is the proxy's identity. Never commit.
 cap.conf
+cap.conf.bak*
 *.p12
 cap-audit.log
