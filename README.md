@@ -12,9 +12,9 @@ Later: links to other AI instances, knowledge sync.
 ## Run
 Needs `../Jav-DCM` checked out next to this repo (shared link library).
 ```bash
-./gradlew :cap:run                 # headless; first start writes cap.conf and prints a new client password
-./gradlew :cap:runDebug            # with the debug window
-./gradlew :cap:createDistributable # standalone app with its own JRE
+./gradlew :service:run                 # headless; first start writes cap.conf and prints a new client password
+./gradlew :service:runDebug            # with the debug window
+./gradlew :service:createDistributable # standalone app with its own JRE
 ```
 Add a device: paste the block its DCM shows into `cap.conf`. Add `host=` if the proxy should connect to
 it. The file is re-read on save.

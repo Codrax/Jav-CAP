@@ -6,7 +6,7 @@ actions: `../Jav-DCM/PROTOCOL.md`.
 
 ## Layout
 ```
-cap/src/main/kotlin/jav/cap/
+service/src/main/kotlin/jav/cap/
   CapConfig.kt      cap.conf (INI): [cap] + one [uuid] section per device; PBKDF2 password hash
   Hub.kt            DeviceHub: listens on 7721, dials devices that have host=, one link per uuid, status flow, unknown devices
   Api.kt            ClientApi: Ktor/Netty HTTPS on 7720 (one port: /client/… API + /device WebSocket), tokens, /clients/<uuid>/control, audit log, /knowledge (hash-checked, cached), /brains
@@ -18,8 +18,8 @@ Depends on `../Jav-DCM` through `includeBuild` (`jav.dcm:core` = link protocol +
 
 ## Commands
 ```bash
-./gradlew :cap:run   |   ./gradlew :cap:runDebug
-java -cp "$(./gradlew -q :cap:printClasspath | tail -1)" jav.cap.MainKt --config /tmp/cap/cap.conf --verbose
+./gradlew :service:run   |   ./gradlew :service:runDebug
+java -cp "$(./gradlew -q :service:printClasspath | tail -1)" jav.cap.MainKt --config /tmp/cap/cap.conf --verbose
 ```
 
 ## Decisions
