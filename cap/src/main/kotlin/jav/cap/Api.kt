@@ -75,6 +75,8 @@ class ClientApi(
                 send(ex, 200, LinkJson.encodeToJsonElement(ListSerializer(DeviceStatus.serializer()), hub.devices.value.values.sortedBy { it.name }))
             path == "/unknown" && method == "GET" ->
                 send(ex, 200, LinkJson.encodeToJsonElement(ListSerializer(UnknownDevice.serializer()), hub.unknown.value))
+            path == "/knowledge" && method == "GET" -> knowledge(ex, ex.requestURI.rawQuery.orEmpty()
+                .split('&').firstOrNull { it.startsWith("hash=") }?.substringAfter('=')?.let { java.net.URLDecoder.decode(it, Charsets.UTF_8) }.orEmpty())
             parts.size == 2 && parts[0] == "clients" && method == "GET" -> {
                 val d = hub.devices.value[parts[1].lowercase()] ?: return send(ex, 404, err("no device ${parts[1]} in cap.conf"))
                 send(ex, 200, LinkJson.encodeToJsonElement(DeviceStatus.serializer(), d))
@@ -108,6 +110,43 @@ class ClientApi(
         if (action != "capabilities") log(if (code == 200) LogLevel.INFO else LogLevel.WARN, "$remote → $name: $action → $code · $ms ms")
         auditFile?.let { f -> runCatching { f.appendText("${java.time.Instant.now()}\t$remote\t$uuid\t$action\t$code\t$ms\n") } }
         send(ex, code, body)
+    }
+
+    // ---- knowledge & personality: served from the sync server, which links to the proxy like a device ----
+
+    @Volatile private var knowledgeCache: JsonObject? = null
+    @Volatile private var knowledgeCheckedAt = 0L
+
+    /**
+     * GET /knowledge?hash=<what the client has>. The proxy keeps the last copy and asks the sync server
+     * (a linked peer with the `knowledge` capability) with its own hash, at most every 3 s; the sync server
+     * answers {"unchanged":true} or the whole knowledge. Same hash as the client → 304, no body.
+     */
+    private fun knowledge(ex: HttpExchange, clientHash: String) {
+        val now = System.currentTimeMillis()
+        val provider = hub.devices.value.values.firstOrNull { it.connected && "knowledge" in it.capabilities }
+        var cached = knowledgeCache
+        if (provider == null && cached == null) return send(ex, 404, err("no knowledge server linked to the proxy"))
+        if (provider != null && now - knowledgeCheckedAt > 3_000) {
+            knowledgeCheckedAt = now
+            val have = cached?.get("hash")?.jsonPrimitive?.content.orEmpty()
+            try {
+                val res = runBlocking { hub.request(provider.uuid, "knowledge.get", buildJsonObject { put("hash", JsonPrimitive(have)) }, 5_000) }
+                val data = res.data as? JsonObject
+                if (res.ok == true && data != null && data["unchanged"]?.jsonPrimitive?.content != "true" && data["hash"] != null) {
+                    knowledgeCache = data; cached = data
+                    log(LogLevel.INFO, "Knowledge updated from ${provider.name}: ${data["hash"]!!.jsonPrimitive.content.take(12)}")
+                }
+            } catch (e: Exception) {
+                log(LogLevel.WARN, "Knowledge server ${provider.name}: ${e.message}")
+            }
+        }
+        val k = cached ?: return send(ex, 503, err("knowledge server didn't answer"))
+        if (clientHash.isNotEmpty() && clientHash == k["hash"]?.jsonPrimitive?.content) {
+            ex.sendResponseHeaders(304, -1)
+            return
+        }
+        send(ex, 200, k)
     }
 
     private fun login(ex: HttpExchange, remote: String) {

@@ -31,3 +31,15 @@ remote?, dialedByDevice?, since?, lastSeen?, lastError?`.
 
 Actions and their arguments are listed in Jav-DCM/PROTOCOL.md under "Capabilities".
 Every control call is logged to `cap-audit.log`: time, client IP, device, action, status, ms.
+
+## Knowledge & personality
+```
+GET /knowledge?hash=<hash the client has, or empty>
+    → 200 {"hash":"…","personality":"…","facts":["…"],"updatedAt":…}   new or changed
+    → 304 (no body)                                                       the client's copy is current
+    → 404 no knowledge server linked and nothing cached · 503 it didn't answer and nothing cached
+```
+The sync server links to the proxy like a device (an entry in cap.conf, same TLS + pairing key) and offers
+the `knowledge` capability. The proxy keeps the last copy and asks the sync server at most every 3 s with
+`knowledge.get {"hash":"<proxy's hash>"}`; it answers `{"unchanged":true}` or the whole object above.
+So clients check by hash on every prompt and only the hash crosses the network while nothing changes.
