@@ -12,6 +12,10 @@ kotlin { jvmToolchain(21) }
 dependencies {
     implementation("jav.dcm:core")       // link (TLS, auth, frames) + Ini
     implementation("jav.dcm:debug-ui")   // DebugTabs
+    // One HTTPS port: the client API under /client/… and the device link as a WebSocket at /device.
+    implementation(libs.ktor.server.netty)
+    implementation(libs.ktor.server.websockets)
+    runtimeOnly("org.slf4j:slf4j-nop:2.0.17")
     implementation(compose.desktop.currentOs)
     implementation(libs.coroutines.swing)
     testImplementation(kotlin("test"))

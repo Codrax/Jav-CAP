@@ -3,6 +3,13 @@
 HTTPS (self-signed certificate; pin the fingerprint the CAP prints at startup, or `curl -k` for testing)
 on port **7720**. JSON in, JSON out. Devices use a different port and protocol (Jav-DCM/PROTOCOL.md).
 
+## One port
+Everything is on the HTTPS port (7720, the proxy's self-signed certificate):
+- `/client/…` — the client API below (brains, apps). The same paths without `/client` still work for older clients.
+- `/device` — WebSocket for device links (Jav-DCM/PROTOCOL.md, "Transports").
+The old separate device port (7721, raw TLS) stays available while `device_port` is set in `cap.conf`; set it to
+0 once every device dials 7720.
+
 ## Auth
 ```
 POST /auth/login   {"password":"…"}  → {"token":"…","expiresAt":<epoch ms>}      (token_hours, default 12)

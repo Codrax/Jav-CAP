@@ -1,13 +1,42 @@
 package jav.cap
 
-import com.sun.net.httpserver.HttpExchange
-import com.sun.net.httpserver.HttpsConfigurator
-import com.sun.net.httpserver.HttpsServer
 import jav.dcm.LogLevel
 import jav.link.LinkException
 import jav.link.LinkJson
 import jav.link.TlsIdentity
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCall
+import io.ktor.server.application.install
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.engine.sslConnector
+import io.ktor.server.netty.Netty
+import io.ktor.server.routing.routing
+import io.ktor.server.websocket.DefaultWebSocketServerSession
+import io.ktor.server.websocket.WebSockets
+import io.ktor.server.websocket.pingPeriod
+import io.ktor.server.websocket.timeout
+import io.ktor.server.websocket.webSocket
+import io.ktor.websocket.Frame
+import io.ktor.websocket.close
+import io.ktor.websocket.send
+import jav.link.QueueFrameChannel
+import kotlin.time.Duration.Companion.seconds
+import io.ktor.server.plugins.origin
+import io.ktor.server.request.httpMethod
+import io.ktor.server.request.path
+import io.ktor.server.request.queryString
+import io.ktor.server.request.receiveChannel
+import io.ktor.server.response.respond
+import io.ktor.server.response.respondBytes
+import io.ktor.server.routing.route
+import io.ktor.utils.io.toByteArray
+import io.ktor.websocket.readText
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -40,31 +69,65 @@ class ClientApi(
     private val random = SecureRandom()
     @Volatile private var failures = 0
     @Volatile private var lockedUntil = 0L
-    private var server: HttpsServer? = null
+    private var server: io.ktor.server.engine.EmbeddedServer<*, *>? = null
 
     val activeSessions get() = tokens.values.count { it.expiresAt > System.currentTimeMillis() }
 
+    /**
+     * One HTTPS port with the proxy's own certificate: the client API (/client/…, and the old paths) and the device
+     * link as a WebSocket at /device (same handshake and pairing keys as the old TLS device port).
+     */
     fun start(host: String, port: Int) {
-        val s = HttpsServer.create(InetSocketAddress(host, port), 64)
-        s.httpsConfigurator = HttpsConfigurator(identity.sslContext)
-        s.executor = Executors.newVirtualThreadPerTaskExecutor()
-        s.createContext("/") { ex -> runCatching { handle(ex) }.onFailure { runCatching { send(ex, 500, err(it.message ?: "error")) } }; ex.close() }
-        s.start()
-        server = s
-        log(LogLevel.INFO, "Client API on https://$host:$port")
+        val pw = identity.serverKeyPassword
+        server = embeddedServer(Netty, configure = {
+            sslConnector(identity.serverKeyStore, identity.serverKeyAlias, { pw }, { pw }) { this.host = host; this.port = port }
+        }) { module() }.start(wait = false)
+        log(LogLevel.INFO, "Client API on https://$host:$port/client/… · devices: wss://$host:$port/device")
     }
 
-    fun stop() { server?.stop(0) }
+    private fun Application.module() {
+        install(WebSockets) { pingPeriod = 20.seconds; timeout = 70.seconds }
+        routing {
+            webSocket("/device") { deviceSocket(this) }
+            route("{...}") { handle { serveHttp(call) } }
+        }
+    }
 
-    private fun handle(ex: HttpExchange) {
-        val path = ex.requestURI.path.trimEnd('/').ifEmpty { "/" }
-        val method = ex.requestMethod
-        val remote = ex.remoteAddress.address.hostAddress
+    /** A device on the HTTPS port: its WebSocket becomes a link channel; the handler lives as long as the link. */
+    private suspend fun deviceSocket(ws: DefaultWebSocketServerSession) {
+        val remote = "${ws.call.request.origin.remoteHost}:${ws.call.request.origin.remotePort}"
+        lateinit var ch: QueueFrameChannel
+        ch = QueueFrameChannel(remote, { ws.send(Frame.Text(it)) }, { ws.launch { runCatching { ws.close() } } })
+        val reader = ws.launch {
+            try { for (f in ws.incoming) if (f is Frame.Text) ch.deliver(f.readText()) } finally { ch.end() }
+        }
+        hub.acceptChannel(ch)
+        ch.awaitClosed()
+        reader.cancel()
+    }
+
+    private suspend fun serveHttp(call: ApplicationCall) {
+        val m = call.request.httpMethod.value
+        val req = Req(m, call.request.path(), call.request.queryString(), call.request.origin.remoteHost, { call.request.headers[it] },
+            if (m == "POST" || m == "PUT") call.receiveChannel().toByteArray() else ByteArray(0))
+        // The handlers block (device requests, long polls, the wake referee): off the event loop.
+        withContext(Dispatchers.IO) { runCatching { handle(req) }.onFailure { e -> send(req, 500, err(e.message ?: "error")) } }
+        if (req.status == 304) call.respond(HttpStatusCode.NotModified)
+        else call.respondBytes(req.response ?: ByteArray(0), ContentType.Application.Json, HttpStatusCode.fromValue(req.status))
+    }
+
+    fun stop() { server?.stop(500, 1_000) }
+
+    private fun handle(ex: Req) {
+        // /client/… is the API; the old paths without the prefix still work (clients not updated yet).
+        val path = ex.path.trimEnd('/').let { if (it == "/client" || it.startsWith("/client/")) it.removePrefix("/client") else it }.ifEmpty { "/" }
+        val method = ex.method
+        val remote = ex.remote
         when {
             path == "/health" -> return send(ex, 200, obj("ok" to true, "id" to config().id, "version" to "0.1.0"))
             path == "/auth/login" && method == "POST" -> return login(ex, remote)
         }
-        val token = ex.requestHeaders.getFirst("Authorization")?.removePrefix("Bearer ")?.trim()
+        val token = ex.header("Authorization")?.removePrefix("Bearer ")?.trim()
         val session = token?.let { tokens[it] }
         if (session == null || session.expiresAt < System.currentTimeMillis()) {
             if (token != null) tokens.remove(token)
@@ -78,7 +141,7 @@ class ClientApi(
             path == "/unknown" && method == "GET" ->
                 send(ex, 200, LinkJson.encodeToJsonElement(ListSerializer(UnknownDevice.serializer()), hub.unknown.value))
             parts.firstOrNull() == "brains" -> brainsApi(ex, parts, method)
-            path == "/knowledge" && method == "GET" -> knowledge(ex, ex.requestURI.rawQuery.orEmpty()
+            path == "/knowledge" && method == "GET" -> knowledge(ex, ex.rawQuery.orEmpty()
                 .split('&').firstOrNull { it.startsWith("hash=") }?.substringAfter('=')?.let { java.net.URLDecoder.decode(it, Charsets.UTF_8) }.orEmpty())
             parts.size == 2 && parts[0] == "clients" && method == "GET" -> {
                 val d = hub.devices.value[parts[1].lowercase()] ?: return send(ex, 404, err("no device ${parts[1]} in cap.conf"))
@@ -87,7 +150,7 @@ class ClientApi(
             parts.size == 3 && parts[0] == "clients" && parts[2] == "capabilities" && method == "GET" ->
                 control(ex, parts[1].lowercase(), "capabilities", JsonObject(emptyMap()), 15_000, remote)
             parts.size == 3 && parts[0] == "clients" && parts[2] == "control" && method == "POST" -> {
-                val body = runCatching { LinkJson.parseToJsonElement(ex.requestBody.readBytes().decodeToString()).jsonObject }.getOrNull()
+                val body = runCatching { LinkJson.parseToJsonElement(ex.body.decodeToString()).jsonObject }.getOrNull()
                     ?: return send(ex, 400, err("JSON body: {\"action\":\"…\",\"args\":{…}}"))
                 val action = body["action"]?.jsonPrimitive?.content ?: return send(ex, 400, err("missing action"))
                 val args = (body["args"] as? JsonObject) ?: JsonObject(emptyMap())
@@ -98,7 +161,7 @@ class ClientApi(
         }
     }
 
-    private fun control(ex: HttpExchange, uuid: String, action: String, args: JsonObject, timeoutMs: Long, remote: String) {
+    private fun control(ex: Req, uuid: String, action: String, args: JsonObject, timeoutMs: Long, remote: String) {
         if (uuid !in hub.devices.value) return send(ex, 404, err("no device $uuid in cap.conf"))
         val t0 = System.currentTimeMillis()
         val (code, body) = try {
@@ -125,7 +188,7 @@ class ClientApi(
      * (a linked peer with the `knowledge` capability) with its own hash, at most every 3 s; the sync server
      * answers {"unchanged":true} or the whole knowledge. Same hash as the client → 304, no body.
      */
-    private fun knowledge(ex: HttpExchange, clientHash: String) {
+    private fun knowledge(ex: Req, clientHash: String) {
         val now = System.currentTimeMillis()
         val provider = hub.devices.value.values.firstOrNull { it.connected && "knowledge" in it.capabilities }
         var cached = knowledgeCache
@@ -146,7 +209,7 @@ class ClientApi(
         }
         val k = cached ?: return send(ex, 503, err("knowledge server didn't answer"))
         if (clientHash.isNotEmpty() && clientHash == k["hash"]?.jsonPrimitive?.content) {
-            ex.sendResponseHeaders(304, -1)
+            ex.status = 304
             return
         }
         send(ex, 200, k)
@@ -154,8 +217,8 @@ class ClientApi(
 
     // ---- brains: presence, messages between them, who answers a shared wake word -------------------------
 
-    private fun brainsApi(ex: HttpExchange, parts: List<String>, method: String) {
-        fun body() = runCatching { LinkJson.parseToJsonElement(ex.requestBody.readBytes().decodeToString()).jsonObject }.getOrNull() ?: JsonObject(emptyMap())
+    private fun brainsApi(ex: Req, parts: List<String>, method: String) {
+        fun body() = runCatching { LinkJson.parseToJsonElement(ex.body.decodeToString()).jsonObject }.getOrNull() ?: JsonObject(emptyMap())
         fun s(o: JsonObject, k: String) = o[k]?.jsonPrimitive?.content
         when {
             parts.size == 2 && parts[1] == "hello" && method == "POST" -> {
@@ -184,17 +247,17 @@ class ClientApi(
                 send(ex, 200, obj("ok" to true, "id" to m.id))
             }
             parts.size == 3 && parts[2] == "inbox" && method == "GET" -> {
-                val wait = ex.requestURI.rawQuery.orEmpty().split('&').firstOrNull { it.startsWith("wait=") }?.substringAfter('=')?.toLongOrNull() ?: 25_000
+                val wait = ex.rawQuery.orEmpty().split('&').firstOrNull { it.startsWith("wait=") }?.substringAfter('=')?.toLongOrNull() ?: 25_000
                 send(ex, 200, LinkJson.encodeToJsonElement(ListSerializer(BrainMessage.serializer()), brains.receive(parts[1], wait)))
             }
             else -> send(ex, 404, err("unknown brains endpoint"))
         }
     }
 
-    private fun login(ex: HttpExchange, remote: String) {
+    private fun login(ex: Req, remote: String) {
         val now = System.currentTimeMillis()
         if (now < lockedUntil) return send(ex, 429, err("too many failed logins, wait ${(lockedUntil - now) / 1000 + 1} s"))
-        val pw = runCatching { LinkJson.parseToJsonElement(ex.requestBody.readBytes().decodeToString()).jsonObject["password"]!!.jsonPrimitive.content }.getOrNull()
+        val pw = runCatching { LinkJson.parseToJsonElement(ex.body.decodeToString()).jsonObject["password"]!!.jsonPrimitive.content }.getOrNull()
         if (pw == null || !CapConfigFile.verify(pw, config().passwordHash)) {
             failures++
             if (failures >= 5) { lockedUntil = now + 60_000; failures = 0 }
@@ -217,10 +280,22 @@ class ClientApi(
 
     private fun err(msg: String) = obj("ok" to false, "error" to msg)
 
-    private fun send(ex: HttpExchange, code: Int, body: JsonElement) {
-        val bytes = body.toString().toByteArray()
-        ex.responseHeaders.add("Content-Type", "application/json")
-        ex.sendResponseHeaders(code, bytes.size.toLong())
-        ex.responseBody.use { it.write(bytes) }
+    private fun send(ex: Req, code: Int, body: JsonElement) {
+        ex.status = code
+        ex.response = body.toString().toByteArray()
     }
+}
+
+/** One HTTP request as the handlers see it (whatever server runs underneath), and what they answer. */
+class Req(
+    val method: String,
+    val path: String,
+    val rawQuery: String,
+    val remote: String,
+    private val headers: (String) -> String?,
+    val body: ByteArray,
+) {
+    fun header(name: String) = headers(name)
+    var status: Int = 200
+    var response: ByteArray? = null
 }

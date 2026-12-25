@@ -66,7 +66,8 @@ class DeviceHub(private val identity: TlsIdentity, private val log: (LogLevel, S
 
     fun start(c: CapConfig) {
         apply(c)
-        scope.launch(Dispatchers.IO) { listen(c.deviceHost, c.devicePort) }
+        // The old separate device port (raw TLS). 0 = off: devices use wss://proxy:<client port>/device.
+        if (c.devicePort > 0) scope.launch(Dispatchers.IO) { listen(c.deviceHost, c.devicePort) }
     }
 
     /** New or reloaded config: start/stop dialers, drop links of removed devices or changed keys. */
@@ -133,6 +134,14 @@ class DeviceHub(private val identity: TlsIdentity, private val log: (LogLevel, S
                 } catch (e: Exception) { log(LogLevel.DEBUG, "Device connection from $remote refused: ${e.message}") }
             }
         }
+    }
+
+    /** A device that dialed the HTTPS port: its WebSocket at /device, as a channel. Returns when the link is set up (or refused). */
+    suspend fun acceptChannel(ch: jav.link.FrameChannel) {
+        try {
+            adopt(Link.handshake(ch, identity.fingerprint, proxySide(null, ch.remoteAddress), dialedByDevice = true))
+        } catch (e: CancellationException) { throw e
+        } catch (e: Exception) { log(LogLevel.DEBUG, "Device WebSocket from ${ch.remoteAddress} refused: ${e.message}") }
     }
 
     private suspend fun dialLoop(e: DeviceEntry) {
