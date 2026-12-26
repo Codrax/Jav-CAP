@@ -51,12 +51,17 @@ fun main(args: Array<String>) {
 
     val hub = DeviceHub(identity, log::add)
     hub.start(initial)
-    val api = ClientApi(identity, hub, { config.value }, log::add, File(file.parentFile, "cap-audit.log")) { uuid, name, key ->
-        CapRegister.register(file, uuid, name, key).also { r ->
-            // Applied now, not at the next 2 s check: the device dials again right after registering.
-            if (r != "known") CapConfigFile.load(file).first.let { c -> config.value = c; hub.apply(c) }
-        }
-    }
+    val api = ClientApi(identity, hub, { config.value }, log::add, File(file.parentFile, "cap-audit.log"),
+        register = { uuid, name, key ->
+            CapRegister.register(file, uuid, name, key).also { r ->
+                // Applied now, not at the next 2 s check: the device dials again right after registering.
+                if (r != "known") CapConfigFile.load(file).first.let { c -> config.value = c; hub.apply(c) }
+            }
+        },
+        unregister = { uuid ->
+            CapRegister.unregister(file, uuid).also { if (it) CapConfigFile.load(file).first.let { c -> config.value = c; hub.apply(c) } }
+        },
+    )
     api.start(initial.host, initial.port)
     log.add(LogLevel.INFO, "${initial.devices.size} device(s) in cap.conf")
 

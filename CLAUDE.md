@@ -49,3 +49,7 @@ java -cp "$(./gradlew -q :service:printClasspath | tail -1)" jav.cap.MainKt --co
   `/devices/register {uuid, name, key}` (added to cap.conf, or name/key updated; applied at once; audited: `CapRegister`).
   Afterwards a registered device logs in as a client with its pairing key: `POST /auth/device {uuid}` → nonce, then
   `{uuid, nonce, mac = Auth.mac(key, "client", uuid, nonce, "")}` → token. Device sessions can't register devices (403).
+- **Removing devices** (owner: Javy's Settings → Proxy → Manage clients): `DELETE /clients/<uuid>` with a password login
+  (403 for a device login), `CapRegister.unregister` drops the `[uuid]` section (and its "# registered by a client" line),
+  applied at once (the link closes), audited as `remove`.
+

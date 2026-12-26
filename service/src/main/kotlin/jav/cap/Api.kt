@@ -63,6 +63,8 @@ class ClientApi(
     private val auditFile: File?,
     /** POST /devices/register {uuid, name, key}: adds the device to cap.conf (Main applies it at once). */
     private val register: (uuid: String, name: String, key: String) -> String = { _, _, _ -> throw IllegalStateException("registration is off") },
+    /** DELETE /clients/<uuid>: removes the device from cap.conf (Main applies it at once). False = not there. */
+    private val unregister: (uuid: String) -> Boolean = { throw IllegalStateException("removing devices is off") },
 ) {
     /** [device]: logged in as a registered device (its pairing key), null = with the password. */
     private data class Session(val expiresAt: Long, val from: String, val device: String? = null)
@@ -164,6 +166,17 @@ class ClientApi(
             parts.firstOrNull() == "brains" -> brainsApi(ex, parts, method)
             path == "/knowledge" && method == "GET" -> knowledge(ex, ex.rawQuery.orEmpty()
                 .split('&').firstOrNull { it.startsWith("hash=") }?.substringAfter('=')?.let { java.net.URLDecoder.decode(it, Charsets.UTF_8) }.orEmpty())
+            parts.size == 2 && parts[0] == "clients" && method == "DELETE" -> {
+                // Like registering: the password only (owner), never a device's own login.
+                if (session.device != null) return send(ex, 403, err("removing devices needs the password"))
+                val uuid = parts[1].lowercase()
+                val name = hub.devices.value[uuid]?.name ?: uuid
+                val removed = try { unregister(uuid) } catch (e: Exception) { return send(ex, 400, err(e.message ?: "can't remove")) }
+                if (!removed) return send(ex, 404, err("no device $uuid in cap.conf"))
+                log(LogLevel.INFO, "device $name ($uuid) removed by $remote")
+                auditFile?.let { f -> runCatching { f.appendText("${java.time.Instant.now()}\t$remote\tremove\t$uuid\t$name\tremoved\n") } }
+                send(ex, 200, obj("ok" to true))
+            }
             parts.size == 2 && parts[0] == "clients" && method == "GET" -> {
                 val d = hub.devices.value[parts[1].lowercase()] ?: return send(ex, 404, err("no device ${parts[1]} in cap.conf"))
                 send(ex, 200, LinkJson.encodeToJsonElement(DeviceStatus.serializer(), d))

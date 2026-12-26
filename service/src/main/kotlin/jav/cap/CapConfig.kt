@@ -180,4 +180,26 @@ object CapRegister {
         file.writeText(lines.joinToString("\n", postfix = "\n"))
         return "updated"
     }
+
+    /**
+     * Removes a device's `[uuid]` section from cap.conf (owner: manage the proxy's clients from Javy), with the
+     * "# registered by a client" line right above it. Other comments stay. False = it wasn't there.
+     */
+    @Synchronized
+    fun unregister(file: File, uuid: String): Boolean {
+        require(jav.link.Auth.isUuid(uuid)) { "bad uuid" }
+        val lines = file.readLines().toMutableList()
+        val head = lines.indexOfFirst { it.trim().equals("[$uuid]", ignoreCase = true) }
+        if (head < 0) return false
+        val end = (head + 1 until lines.size).firstOrNull { lines[it].trim().startsWith("[") } ?: lines.size
+        var from = head
+        if (from > 0 && lines[from - 1].trim().startsWith("# registered by a client")) from--
+        // Blank lines at the end of the section stay between the neighbours, one of them is enough.
+        var to = end
+        while (to > head + 1 && lines[to - 1].isBlank()) to--
+        repeat(to - from) { lines.removeAt(from) }
+        while (from > 0 && from < lines.size && lines[from].isBlank() && lines[from - 1].isBlank()) lines.removeAt(from)
+        file.writeText(lines.joinToString("\n", postfix = "\n").replace(Regex("\n{3,}$"), "\n"))
+        return true
+    }
 }

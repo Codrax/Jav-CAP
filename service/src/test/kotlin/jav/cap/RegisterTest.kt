@@ -14,5 +14,11 @@ class RegisterTest {
         assertEquals("k3", c.devices["11111111-2222-4333-8444-555555555555"]!!.key); assertEquals("10.0.0.2", c.devices["11111111-2222-4333-8444-555555555555"]!!.host)
         assertEquals("Jav on pc", c.devices["66666666-7777-4888-9999-aaaaaaaaaaaa"]!!.name)
         assert("# my phone" in f.readText())
+        assertEquals(true, CapRegister.unregister(f, "66666666-7777-4888-9999-AAAAAAAAAAAA"))
+        assertEquals(false, CapRegister.unregister(f, "66666666-7777-4888-9999-aaaaaaaaaaaa"))
+        val after = CapConfigFile.load(f).first
+        assertEquals(setOf("11111111-2222-4333-8444-555555555555"), after.devices.keys)
+        assert("registered by a client" !in f.readText()) { f.readText() }
+        assert("# my phone" in f.readText())
     }
 }

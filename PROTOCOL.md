@@ -31,6 +31,9 @@ POST /clients/<uuid>/control          {"action":"process.run","args":{"command":
                                       → {"ok":true,"data":{…}}            200
                                       → {"ok":false,"error":"…"}           422 the device refused or the action failed
                                                                            503 not connected · 504 no answer · 404 not in cap.conf
+DELETE /clients/<uuid>                → {"ok":true}  removed from cap.conf (password login only: 403 for a device's own
+                                                     login; 404 not there). Its link is closed.
+POST /devices/register                {"uuid":…,"name":…,"key":…} → {"ok":true,"result":"added"|"updated"|"known"} (password login only)
 GET  /unknown                         → devices that tried to connect but aren't in cap.conf (for pairing)
 ```
 `DeviceStatus`: `uuid, name, host?, port?, connected, deviceName?, platform?, capabilities[] (active),
