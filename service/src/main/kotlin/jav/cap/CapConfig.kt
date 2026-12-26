@@ -18,6 +18,12 @@ data class CapConfig(
     val host: String = "0.0.0.0",
     val port: Int = 7720,
     val tokenHours: Int = 12,
+    /**
+     * A TLS front's certificate (PEM, e.g. /etc/letsencrypt/live/<site>/fullchain.pem) when nginx or similar ends TLS
+     * in front of the proxy: devices then see that certificate, and their login is checked against it too. Read at
+     * every login, so renewals need nothing. Only the certificate, never the key.
+     */
+    val frontCert: String = "",
     val devices: Map<String, DeviceEntry> = emptyMap(),
     /** Config problems worth showing (bad uuid, missing key…). */
     val warnings: List<String> = emptyList(),
@@ -72,6 +78,7 @@ object CapConfigFile {
             host = (c["host"] ?: c["client_host"])?.ifBlank { null } ?: "0.0.0.0",
             port = (c["port"] ?: c["client_port"])?.toIntOrNull() ?: 7720,
             tokenHours = c["token_hours"]?.toIntOrNull() ?: 12,
+            frontCert = c["front_cert"]?.trim().orEmpty(),
             devices = devices, warnings = warnings,
         ) to newPassword
     }
@@ -88,6 +95,8 @@ object CapConfigFile {
         |host=0.0.0.0
         |port=7720
         |token_hours=12
+        |# Behind nginx (or another TLS front) with its own certificate: that certificate's file, e.g.
+        |#front_cert=/etc/letsencrypt/live/example.com/fullchain.pem
         |
         |# Devices. One section per device, named by its uuid (the DCM shows its own block to paste here).
         |# host/port are optional: with them, the proxy connects to the device; without, it waits for the device.

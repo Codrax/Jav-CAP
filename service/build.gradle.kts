@@ -9,6 +9,9 @@ plugins {
 
 kotlin { jvmToolchain(21) }
 
+/** The release version: --version, --update compares it with GitHub's latest (tag v<this>). */
+val JAV_VERSION = "0.1.1"
+
 dependencies {
     implementation("jav.dcm:core")       // link (TLS, auth, frames) + Ini
     implementation("jav.dcm:debug-ui")   // DebugTabs
@@ -25,11 +28,11 @@ compose.desktop {
     application {
         mainClass = "jav.cap.MainKt"
         // The packaged app is the release: no debug window (Main checks jav.release).
-        jvmArgs += listOf("-Djav.release=true", "-Djava.awt.headless=true")   // a CLI program (owner): no window, runs without a display
+        jvmArgs += listOf("-Djav.release=true", "-Djava.awt.headless=true", "-Djav.version=$JAV_VERSION")   // a CLI program (owner): no window, runs without a display
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Msi)
             packageName = "jav-cap"
-            packageVersion = "0.1.0"
+            packageVersion = JAV_VERSION
             modules("java.management", "jdk.httpserver")
         }
     }

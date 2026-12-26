@@ -20,12 +20,20 @@ Jav CAP (client access proxy): one HTTPS API for clients, encrypted links to eve
   --debug-ui           open the realtime debug window
   --config <file>      cap.conf (default: ./cap.conf; created with a new password on first start)
   --verbose            print debug log lines too
+  --update             install the latest GitHub release over this one, then exit (private repo: GH_TOKEN or gh)
+  --version            print the version and exit
   --render-png <file>  after 4 s, render the debug UI offscreen to a PNG and exit
 """
 
 fun main(args: Array<String>) {
     val opts = parseArgs(args)
     if ("help" in opts) { println(USAGE.trimIndent()); return }
+    val version = System.getProperty("jav.version") ?: "dev"
+    if ("version" in opts) { println(version); return }
+    if ("update" in opts) {
+        try { jav.link.SelfUpdate.run("Codrax/Jav-CAP", version) } catch (e: Exception) { println("Update failed: ${e.message}"); exitProcess(1) }
+        return
+    }
     val log = CapLog().apply { verbose = "verbose" in opts }
 
     val file = File(opts["config"] ?: "cap.conf").absoluteFile
@@ -88,7 +96,7 @@ fun main(args: Array<String>) {
 }
 
 private fun parseArgs(args: Array<String>): Map<String, String> {
-    val flags = setOf("debug-ui", "help", "verbose")
+    val flags = setOf("debug-ui", "help", "update", "version", "verbose")
     val out = mutableMapOf<String, String>()
     var i = 0
     while (i < args.size) {

@@ -116,10 +116,19 @@ class DeviceHub(private val identity: TlsIdentity, private val log: (LogLevel, S
         expectUuid = expect,
     )
 
+    /** The TLS front's certificate (cap.conf front_cert), read now: Let's Encrypt renews it every ~60 days. */
+    private fun frontFingerprints(): List<String> {
+        val path = config?.frontCert?.takeIf { it.isNotBlank() } ?: return emptyList()
+        val fp = TlsIdentity.fingerprintOfPem(java.io.File(path))
+        if (fp == null) log(LogLevel.WARN, "front_cert $path: can't read a certificate there")
+        return listOfNotNull(fp)
+    }
+
     /** A device that dialed the HTTPS port: its WebSocket at /device, as a channel. Returns when the link is set up (or refused). */
     suspend fun acceptChannel(ch: jav.link.FrameChannel) {
         try {
-            adopt(Link.handshake(ch, identity.fingerprint, proxySide(null, ch.remoteAddress), dialedByDevice = true))
+            adopt(Link.handshake(ch, identity.fingerprint, proxySide(null, ch.remoteAddress), dialedByDevice = true,
+                frontFingerprints = { frontFingerprints() }))
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) { log(LogLevel.DEBUG, "Device WebSocket from ${ch.remoteAddress} refused: ${e.message}") }
     }
