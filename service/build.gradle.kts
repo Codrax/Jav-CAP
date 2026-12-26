@@ -24,6 +24,8 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "jav.cap.MainKt"
+        // The packaged app is the release: no debug window (Main checks jav.release).
+        jvmArgs += listOf("-Djav.release=true", "-Djava.awt.headless=true")   // a CLI program (owner): no window, runs without a display
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Msi)
             packageName = "jav-cap"
