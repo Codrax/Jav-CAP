@@ -64,7 +64,10 @@ class ClientApi(
     /** POST /devices/register {uuid, name, key}: adds the device to cap.conf (Main applies it at once). */
     private val register: (uuid: String, name: String, key: String) -> String = { _, _, _ -> throw IllegalStateException("registration is off") },
 ) {
-    private data class Session(val expiresAt: Long, val from: String)
+    /** [device]: logged in as a registered device (its pairing key), null = with the password. */
+    private data class Session(val expiresAt: Long, val from: String, val device: String? = null)
+    /** Device-login challenges: nonce → (uuid, expires). Single use. */
+    private val challenges = ConcurrentHashMap<String, Pair<String, Long>>()
     private val tokens = ConcurrentHashMap<String, Session>()
     /** The wake referee. Brains are devices with the "ai" capability. */
     val brains = BrainBus(
@@ -131,6 +134,7 @@ class ClientApi(
         when {
             path == "/health" -> return send(ex, 200, obj("ok" to true, "id" to config().id, "version" to (System.getProperty("jav.version") ?: "dev")))
             path == "/auth/login" && method == "POST" -> return login(ex, remote)
+            path == "/auth/device" && method == "POST" -> return deviceLogin(ex, remote)
         }
         val token = ex.header("Authorization")?.removePrefix("Bearer ")?.trim()
         val session = token?.let { tokens[it] }
@@ -142,6 +146,8 @@ class ClientApi(
         when {
             path == "/auth/logout" && method == "POST" -> { tokens.remove(token); send(ex, 200, obj("ok" to true)) }
             path == "/devices/register" && method == "POST" -> {
+                // Pairing needs the password (owner); a device's own login can't add other devices.
+                if (session.device != null) return send(ex, 403, err("registering devices needs the password"))
                 val b = runCatching { LinkJson.parseToJsonElement(ex.body.decodeToString()).jsonObject }.getOrNull()
                     ?: return send(ex, 400, err("JSON body: {\"uuid\":…,\"name\":…,\"key\":…}"))
                 val uuid = b["uuid"]?.jsonPrimitive?.content.orEmpty(); val key = b["key"]?.jsonPrimitive?.content.orEmpty()
@@ -266,6 +272,39 @@ class ClientApi(
         val expires = now + config().tokenHours * 3_600_000L
         tokens[token] = Session(expires, remote)
         log(LogLevel.INFO, "Client logged in from $remote")
+        send(ex, 200, obj("token" to token, "expiresAt" to expires))
+    }
+
+    /**
+     * A registered device logs in as a client without the password (owner: the password is only for pairing).
+     * Step 1 `{uuid}` → `{nonce}`; step 2 `{uuid, nonce, mac}` with mac = Auth.mac(key, "client", uuid, nonce, "") → token.
+     */
+    private fun deviceLogin(ex: Req, remote: String) {
+        val b = runCatching { LinkJson.parseToJsonElement(ex.body.decodeToString()).jsonObject }.getOrNull()
+            ?: return send(ex, 400, err("JSON body: {\"uuid\":…} then {\"uuid\":…,\"nonce\":…,\"mac\":…}"))
+        val uuid = b["uuid"]?.jsonPrimitive?.content?.lowercase().orEmpty()
+        val now = System.currentTimeMillis()
+        challenges.entries.removeIf { it.value.second < now }
+        val nonce = b["nonce"]?.jsonPrimitive?.content
+        if (nonce == null) {
+            if (challenges.size > 1_000) return send(ex, 429, err("busy"))
+            val n = jav.link.Auth.newNonce()
+            challenges[n] = uuid to now + 30_000
+            return send(ex, 200, obj("nonce" to n))
+        }
+        val ch = challenges.remove(nonce)
+        val entry = config().devices[uuid]
+        val mac = b["mac"]?.jsonPrimitive?.content.orEmpty()
+        if (ch == null || ch.first != uuid || entry == null || !jav.link.Auth.equal(mac, jav.link.Auth.mac(entry.key, "client", uuid, nonce, ""))) {
+            log(LogLevel.WARN, "Failed device login ($uuid) from $remote")
+            Thread.sleep(500)
+            return send(ex, 401, err(if (entry == null) "unknown device: pair it with the password first" else "device login refused"))
+        }
+        tokens.entries.removeIf { it.value.expiresAt < now }
+        val token = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also(random::nextBytes))
+        val expires = now + config().tokenHours * 3_600_000L
+        tokens[token] = Session(expires, remote, uuid)
+        log(LogLevel.INFO, "${entry.name} logged in from $remote (device key)")
         send(ex, 200, obj("token" to token, "expiresAt" to expires))
     }
 

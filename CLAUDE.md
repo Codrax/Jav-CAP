@@ -44,7 +44,7 @@ java -cp "$(./gradlew -q :service:printClasspath | tail -1)" jav.cap.MainKt --co
 - **Releases** (owner): `./gradlew :service:createDistributable`, tar the app folder as `jav-cap-<v>-linux-x64.tar.gz`,
   `gh release create v<v>`. `JAV_VERSION` in service/build.gradle.kts. `--update` (jav.link.SelfUpdate) installs the
   latest release over the app folder; private repo → GH_TOKEN / GITHUB_TOKEN or `gh auth token`.
-- **Self-registration** (owner: "if you have the password, you should be able to register yourself"): a logged-in client
-  POSTs `/devices/register {uuid, name, key}`; the proxy adds `[uuid] name key` to cap.conf (or updates name/key; host/port
-  lines and comments stay), applies it at once and audits it (`CapRegister`). Javy's brain registers this Jav and the app's
-  device control on every start (BrainRuntime), so no pairing blocks are copied by hand.
+- **Pairing** (owner: "the password is needed only the first time"): a client logged in with the password POSTs
+  `/devices/register {uuid, name, key}` (added to cap.conf, or name/key updated; applied at once; audited: `CapRegister`).
+  Afterwards a registered device logs in as a client with its pairing key: `POST /auth/device {uuid}` → nonce, then
+  `{uuid, nonce, mac = Auth.mac(key, "client", uuid, nonce, "")}` → token. Device sessions can't register devices (403).
