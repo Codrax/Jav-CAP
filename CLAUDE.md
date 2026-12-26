@@ -8,7 +8,7 @@ actions: `../Jav-DCM/PROTOCOL.md`.
 ```
 service/src/main/kotlin/jav/cap/
   CapConfig.kt      cap.conf (INI): [cap] + one [uuid] section per device; PBKDF2 password hash
-  Hub.kt            DeviceHub: listens on 7721, dials devices that have host=, one link per uuid, status flow, unknown devices
+  Hub.kt            DeviceHub: adopts devices that dial /device, dials devices that have host=, one link per uuid, status flow, unknown devices
   Api.kt            ClientApi: Ktor/Netty HTTPS on 7720 (one port: /client/… API + /device WebSocket), tokens, /clients/<uuid>/control, audit log, /knowledge (hash-checked, cached), /brains
   BrainBus.kt       the wake referee (brains are devices with capability ai; counts the linked ones)
   CapDebugScreen.kt Compose debug UI (DebugTabs from Jav-DCM)
@@ -30,7 +30,8 @@ java -cp "$(./gradlew -q :service:printClasspath | tail -1)" jav.cap.MainKt --co
 - To harden later (from ../CLAUDE.md): per-client keys instead of one password, pin the CAP certificate
   in clients, E2E client↔device.
 - Ports: one HTTPS port 7720: `/client/…` and the `/device` WebSocket (owner's call: "it's an HTTPS server after
-  all"). 7721 = old raw-TLS device port, only while `device_port` is set. Devices listen on 7730 (proxy dials).
+  all"). cap.conf has just `host` / `port` (owner: no client_/device_ prefixes; old client_host/client_port are still
+  read). The old raw-TLS device port 7721 is gone (2026-12-26). Devices listen on 7730 (proxy dials).
 - The knowledge & personality sync server connects to the proxy as a peer with the `knowledge` capability;
   the proxy serves `GET /knowledge?hash=` from its copy (304 when unchanged). KnowledgeTest covers it.
 - Javs are devices (owner's call): cap.conf entries with capability `ai` (ai.tell / ai.ask / ai.info), linked over

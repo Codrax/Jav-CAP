@@ -65,9 +65,7 @@ class DeviceHub(private val identity: TlsIdentity, private val log: (LogLevel, S
     val unknown: StateFlow<List<UnknownDevice>> = _unknown.asStateFlow()
 
     fun start(c: CapConfig) {
-        apply(c)
-        // The old separate device port (raw TLS). 0 = off: devices use wss://proxy:<client port>/device.
-        if (c.devicePort > 0) scope.launch(Dispatchers.IO) { listen(c.deviceHost, c.devicePort) }
+        apply(c)   // devices dial wss://proxy:<port>/device (ClientApi); the old separate TLS device port is gone
     }
 
     /** New or reloaded config: start/stop dialers, drop links of removed devices or changed keys. */
@@ -117,24 +115,6 @@ class DeviceHub(private val identity: TlsIdentity, private val log: (LogLevel, S
         },
         expectUuid = expect,
     )
-
-    private suspend fun listen(host: String, port: Int) {
-        val server = try { identity.serverSocket(host, port) } catch (e: Exception) {
-            log(LogLevel.ERROR, "Can't listen for devices on $host:$port: ${e.message}"); return
-        }
-        listener = server
-        log(LogLevel.INFO, "Listening for devices on $host:$port")
-        while (scope.isActive && !server.isClosed) {
-            val s = try { server.accept() as SSLSocket } catch (e: Exception) { break }
-            scope.launch {
-                val remote = s.remoteSocketAddress.toString().removePrefix("/")
-                try {
-                    adopt(Link.handshake(s, identity.fingerprint, proxySide(null, remote), dialedByDevice = true))
-                } catch (e: CancellationException) { throw e
-                } catch (e: Exception) { log(LogLevel.DEBUG, "Device connection from $remote refused: ${e.message}") }
-            }
-        }
-    }
 
     /** A device that dialed the HTTPS port: its WebSocket at /device, as a channel. Returns when the link is set up (or refused). */
     suspend fun acceptChannel(ch: jav.link.FrameChannel) {

@@ -44,7 +44,7 @@ fun main(args: Array<String>) {
     val hub = DeviceHub(identity, log::add)
     hub.start(initial)
     val api = ClientApi(identity, hub, { config.value }, log::add, File(file.parentFile, "cap-audit.log"))
-    api.start(initial.clientHost, initial.clientPort)
+    api.start(initial.host, initial.port)
     log.add(LogLevel.INFO, "${initial.devices.size} device(s) in cap.conf")
 
     // Re-read cap.conf when it changes, so devices can be added without a restart.

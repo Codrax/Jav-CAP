@@ -7,8 +7,8 @@ on port **7720**. JSON in, JSON out. Devices use a different port and protocol (
 Everything is on the HTTPS port (7720, the proxy's self-signed certificate):
 - `/client/…` — the client API below (brains, apps). The same paths without `/client` still work for older clients.
 - `/device` — WebSocket for device links (Jav-DCM/PROTOCOL.md, "Transports").
-The old separate device port (7721, raw TLS) stays available while `device_port` is set in `cap.conf`; set it to
-0 once every device dials 7720.
+`cap.conf` sets it with `host` / `port` (older `client_host` / `client_port` still read). The old separate device
+port (7721, raw TLS) was removed on 2026-12-26.
 
 ## Auth
 ```

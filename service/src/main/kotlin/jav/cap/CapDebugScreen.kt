@@ -66,8 +66,8 @@ fun CapDebugScreen(hub: DeviceHub, log: CapLog, config: StateFlow<CapConfig>, id
                                 val on = devices.values.count { it.connected }
                                 Text("$on / ${devices.size} devices connected", fontWeight = FontWeight.Bold, fontSize = 22.sp, color = if (on > 0) Ok else Off)
                                 Spacer(Modifier.height(4.dp))
-                                Kv("clients", "https://${c.clientHost}:${c.clientPort} · ${api.activeSessions} session(s)")
-                                Kv("devices", "tls://${c.deviceHost}:${c.devicePort}")
+                                // One address for everything (owner): clients and devices both connect here.
+                                Kv("connect", "${c.host}:${c.port} · ${api.activeSessions} session(s)")
                             }
                         }
                     }
@@ -84,7 +84,7 @@ fun CapDebugScreen(hub: DeviceHub, log: CapLog, config: StateFlow<CapConfig>, id
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("Proxy", style = MaterialTheme.typography.titleSmall)
                                 Kv("id", c.id); Kv("config", file.absolutePath)
-                                Kv("clients", "${c.clientHost}:${c.clientPort}"); Kv("devices", "${c.deviceHost}:${c.devicePort}")
+                                Kv("connect", "${c.host}:${c.port}")
                                 Kv("tokens", "${c.tokenHours} h")
                                 SelectionContainer { Kv("TLS", identity.fingerprint) }
                                 Text("Edit ${file.name} to add devices or change ports (ports need a restart). Clients: log in with the password, then Bearer token.",

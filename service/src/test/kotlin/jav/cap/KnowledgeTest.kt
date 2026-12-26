@@ -45,8 +45,8 @@ class KnowledgeTest {
         val identity = TlsIdentity.loadOrCreate(File(dir, "cap.p12"), "cap")
         val syncId = TlsIdentity.loadOrCreate(File(dir, "sync.p12"), "sync")
         val uuid = Auth.newUuid().lowercase(); val key = Auth.newKey()
-        val clientPort = freePort(); val devicePort = freePort()
-        val config = CapConfig("cap-1", CapConfigFile.hash("pw"), "127.0.0.1", clientPort, "127.0.0.1", devicePort,
+        val clientPort = freePort()
+        val config = CapConfig("cap-1", CapConfigFile.hash("pw"), "127.0.0.1", clientPort,
             devices = mapOf(uuid to DeviceEntry(uuid, "sync", null, 0, key)))
         val hub = DeviceHub(identity) { _, _ -> }
         hub.start(config)
@@ -60,8 +60,8 @@ class KnowledgeTest {
         withTimeout(10_000) {
             while (link == null) {
                 link = runCatching {
-                    val (sock, fp) = withContext(Dispatchers.IO) { syncId.connect("127.0.0.1", devicePort) }
-                    Link.handshake(sock, fp, LocalSide.Device(uuid, "sync", "jvm", listOf("knowledge"), key), dialedByDevice = true)
+                    val (ch, fp) = jav.link.WebSocketDial.connect("127.0.0.1", clientPort)
+                    Link.handshake(ch, fp, LocalSide.Device(uuid, "sync", "jvm", listOf("knowledge"), key), dialedByDevice = true)
                 }.getOrNull()
                 if (link == null) delay(100)
             }

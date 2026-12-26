@@ -14,10 +14,9 @@ data class DeviceEntry(val uuid: String, val name: String, val host: String?, va
 data class CapConfig(
     val id: String,
     val passwordHash: String,
-    val clientHost: String = "0.0.0.0",
-    val clientPort: Int = 7720,
-    val deviceHost: String = "0.0.0.0",
-    val devicePort: Int = 7721,
+    /** The one address everything connects to: clients (HTTPS API) and devices (wss://…/device). */
+    val host: String = "0.0.0.0",
+    val port: Int = 7720,
     val tokenHours: Int = 12,
     val devices: Map<String, DeviceEntry> = emptyMap(),
     /** Config problems worth showing (bad uuid, missing key…). */
@@ -69,10 +68,9 @@ object CapConfigFile {
         return CapConfig(
             id = c["id"]?.ifBlank { null } ?: "cap",
             passwordHash = c["password_hash"]!!,
-            clientHost = c["client_host"]?.ifBlank { null } ?: "0.0.0.0",
-            clientPort = c["client_port"]?.toIntOrNull() ?: 7720,
-            deviceHost = c["device_host"]?.ifBlank { null } ?: "0.0.0.0",
-            devicePort = c["device_port"]?.toIntOrNull() ?: 7721,
+            // host/port (owner: no client_/device_ prefixes); client_host/client_port are read from older files.
+            host = (c["host"] ?: c["client_host"])?.ifBlank { null } ?: "0.0.0.0",
+            port = (c["port"] ?: c["client_port"])?.toIntOrNull() ?: 7720,
             tokenHours = c["token_hours"]?.toIntOrNull() ?: 12,
             devices = devices, warnings = warnings,
         ) to newPassword
@@ -86,12 +84,9 @@ object CapConfigFile {
         |[cap]
         |id=$id
         |password_hash=$passwordHash
-        |# HTTPS API for clients (the AI brain, apps):
-        |client_host=0.0.0.0
-        |client_port=7720
-        |# TLS link for devices (DCM) that dial the proxy:
-        |device_host=0.0.0.0
-        |device_port=7721
+        |# Where clients (the AI brain, apps: HTTPS) and devices (wss://…/device) connect:
+        |host=0.0.0.0
+        |port=7720
         |token_hours=12
         |
         |# Devices. One section per device, named by its uuid (the DCM shows its own block to paste here).
