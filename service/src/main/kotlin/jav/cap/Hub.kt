@@ -117,8 +117,11 @@ class DeviceHub(private val identity: TlsIdentity, private val log: (LogLevel, S
     )
 
     /** The TLS front's certificate (cap.conf front_cert), read now: Let's Encrypt renews it every ~60 days. */
+    private val front = FrontCert { log(LogLevel.INFO, it) }
+
     private fun frontFingerprints(): List<String> {
         val path = config?.frontCert?.takeIf { it.isNotBlank() } ?: return emptyList()
+        if (FrontCert.isAddress(path)) return listOfNotNull(front.fingerprint(path))
         val fp = TlsIdentity.fingerprintOfPem(java.io.File(path))
         if (fp == null) log(LogLevel.WARN, "front_cert $path: can't read a certificate there")
         return listOfNotNull(fp)

@@ -95,7 +95,9 @@ object CapConfigFile {
         |host=0.0.0.0
         |port=7720
         |token_hours=12
-        |# Behind nginx (or another TLS front) with its own certificate: that certificate's file, e.g.
+        |# Behind nginx (or another TLS front) with its own certificate: its address (fetched, must be valid for the
+        |# name) or the certificate's file, e.g.
+        |#front_cert=https://jav.example.com
         |#front_cert=/etc/letsencrypt/live/example.com/fullchain.pem
         |
         |# Devices. One section per device, named by its uuid (the DCM shows its own block to paste here).

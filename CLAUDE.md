@@ -37,8 +37,9 @@ java -cp "$(./gradlew -q :service:printClasspath | tail -1)" jav.cap.MainKt --co
 - Javs are devices (owner's call): cap.conf entries with capability `ai` (ai.tell / ai.ask / ai.info), linked over
   /device. The brain also logs in as a client (password) for /client/…; the wake referee counts linked ai devices.
 - The PC runs ufw: port 7720 must be allowed from the LAN for phones to reach the proxy.
-- **Behind nginx** (owner: javy.025555.xyz with Let's Encrypt): `front_cert=` in cap.conf names the front's certificate
-  (fullchain.pem, read at every login, never the key). A device-dialed login is then checked against the proxy's own
+- **Behind nginx** (owner: javy.025555.xyz with Let's Encrypt): `front_cert=` in cap.conf is the front's address
+  (`https://name`: fetched like a browser, accepted only if CA-valid for the name, 127.0.0.1 tried with the same name if the
+  name doesn't resolve here, cached 10 min: `FrontCert`) or its certificate file (fullchain.pem, never the key). A device-dialed login is then checked against the proxy's own
   certificate or that one (`Link.handshake(frontFingerprints)`); clients trust CA-issued certificates for the host name
   without pinning. nginx needs `proxy_http_version 1.1`, Upgrade/Connection headers, long `proxy_read_timeout`.
 - **Releases** (owner): `./gradlew :service:createDistributable`, tar the app folder as `jav-cap-<v>-linux-x64.tar.gz`,
