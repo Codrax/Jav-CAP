@@ -11,8 +11,8 @@ data class WakeVerdict(val lead: Boolean, val winner: String, val winnerName: St
 
 /**
  * The wake referee. Brains are devices of the proxy (cap.conf entries, capability "ai"); [othersOnline] counts the
- * linked ones other than a claimer. Every brain that hears the wake word claims it with its wake score; claims within
- * [windowMs] of the first are one round, the highest score leads (ties: the earliest), the others stay quiet.
+ * linked ones other than a claimer. Every brain that hears the wake word claims it with its heat (wake score + how recently the owner talked to it, computed by the brain); claims within
+ * [windowMs] of the first are one round, the highest heat leads (ties: the earliest), the others stay quiet.
  * A brain alone leads at once.
  */
 class BrainBus(
