@@ -148,3 +148,34 @@ object CapConfigFile {
         return Auth.equal(hash(password, salt, p[1].toInt()), stored)
     }
 }
+
+/**
+ * Registration by a logged-in client (owner: "if you have the password, you should be able to register yourself"):
+ * adds `[uuid] name key` to cap.conf, or updates the name/key of an existing entry (its host/port lines stay).
+ * Returns "added" | "updated" | "known". Comments and everything else in the file are kept.
+ */
+object CapRegister {
+    @Synchronized
+    fun register(file: File, uuid: String, name: String, key: String): String {
+        require(jav.link.Auth.isUuid(uuid)) { "bad uuid" }
+        require(key.isNotBlank() && key.none { it.isWhitespace() } && key.length <= 200) { "bad key" }
+        val cleanName = name.replace(Regex("[\\r\\n\\[\\]]"), " ").trim().take(80).ifEmpty { uuid.take(8) }
+        val lines = file.readLines().toMutableList()
+        val head = lines.indexOfFirst { it.trim().equals("[$uuid]", ignoreCase = true) }
+        if (head < 0) {
+            if (lines.isNotEmpty() && lines.last().isNotBlank()) lines += ""
+            lines += listOf("# registered by a client (${java.time.LocalDate.now()})", "[${uuid.lowercase()}]", "name=$cleanName", "key=$key")
+            file.writeText(lines.joinToString("\n", postfix = "\n"))
+            return "added"
+        }
+        val end = (head + 1 until lines.size).firstOrNull { lines[it].trim().startsWith("[") } ?: lines.size
+        val section = head + 1 until end
+        val keyAt = section.firstOrNull { lines[it].trim().startsWith("key=") }
+        val nameAt = section.firstOrNull { lines[it].trim().startsWith("name=") }
+        if (keyAt != null && lines[keyAt].trim().removePrefix("key=") == key && nameAt != null && lines[nameAt].trim().removePrefix("name=") == cleanName) return "known"
+        if (keyAt != null) lines[keyAt] = "key=$key" else lines.add(head + 1, "key=$key")
+        if (nameAt != null) lines[nameAt] = "name=$cleanName" else lines.add(head + 1, "name=$cleanName")
+        file.writeText(lines.joinToString("\n", postfix = "\n"))
+        return "updated"
+    }
+}

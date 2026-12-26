@@ -61,6 +61,8 @@ class ClientApi(
     private val config: () -> CapConfig,
     private val log: (LogLevel, String) -> Unit,
     private val auditFile: File?,
+    /** POST /devices/register {uuid, name, key}: adds the device to cap.conf (Main applies it at once). */
+    private val register: (uuid: String, name: String, key: String) -> String = { _, _, _ -> throw IllegalStateException("registration is off") },
 ) {
     private data class Session(val expiresAt: Long, val from: String)
     private val tokens = ConcurrentHashMap<String, Session>()
@@ -127,7 +129,7 @@ class ClientApi(
         val method = ex.method
         val remote = ex.remote
         when {
-            path == "/health" -> return send(ex, 200, obj("ok" to true, "id" to config().id, "version" to "0.1.0"))
+            path == "/health" -> return send(ex, 200, obj("ok" to true, "id" to config().id, "version" to (System.getProperty("jav.version") ?: "dev")))
             path == "/auth/login" && method == "POST" -> return login(ex, remote)
         }
         val token = ex.header("Authorization")?.removePrefix("Bearer ")?.trim()
@@ -139,6 +141,16 @@ class ClientApi(
         val parts = path.split('/').filter { it.isNotEmpty() }
         when {
             path == "/auth/logout" && method == "POST" -> { tokens.remove(token); send(ex, 200, obj("ok" to true)) }
+            path == "/devices/register" && method == "POST" -> {
+                val b = runCatching { LinkJson.parseToJsonElement(ex.body.decodeToString()).jsonObject }.getOrNull()
+                    ?: return send(ex, 400, err("JSON body: {\"uuid\":…,\"name\":…,\"key\":…}"))
+                val uuid = b["uuid"]?.jsonPrimitive?.content.orEmpty(); val key = b["key"]?.jsonPrimitive?.content.orEmpty()
+                val name = b["name"]?.jsonPrimitive?.content.orEmpty()
+                val result = try { register(uuid, name, key) } catch (e: Exception) { return send(ex, 400, err(e.message ?: "can't register")) }
+                log(if (result == "known") LogLevel.DEBUG else LogLevel.INFO, "device $name ($uuid) registered by $remote: $result")
+                if (result != "known") auditFile?.let { f -> runCatching { f.appendText("${java.time.Instant.now()}\t$remote\tregister\t$uuid\t$name\t$result\n") } }
+                send(ex, 200, obj("ok" to true, "result" to result))
+            }
             path == "/clients" && method == "GET" ->
                 send(ex, 200, LinkJson.encodeToJsonElement(ListSerializer(DeviceStatus.serializer()), hub.devices.value.values.sortedBy { it.name }))
             path == "/unknown" && method == "GET" ->
