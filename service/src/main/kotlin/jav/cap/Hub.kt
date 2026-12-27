@@ -52,6 +52,9 @@ data class UnknownDevice(val uuid: String, val name: String?, val platform: Stri
 
 /** Keeps one link per configured device, whoever dials. */
 class DeviceHub(private val identity: TlsIdentity, private val log: (LogLevel, String) -> Unit) {
+    /** A device pushed a `notification` event (uuid, its name, the event's data). */
+    @Volatile var onNotification: ((String, String, JsonObject?) -> Unit)? = null
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val links = ConcurrentHashMap<String, Link>()
     private val dialers = ConcurrentHashMap<String, Pair<DeviceEntry, Job>>()
@@ -166,6 +169,7 @@ class DeviceHub(private val identity: TlsIdentity, private val log: (LogLevel, S
         l.start(scope,
             onEvent = { f ->
                 status(uuid) { it.copy(lastSeen = System.currentTimeMillis()) }
+                if (f.action == "notification") runCatching { onNotification?.invoke(uuid, name(uuid), f.data) }
                 if (f.action == "capabilities") {
                     val active = runCatching { f.data!!["active"]!!.jsonArray.map { it.jsonPrimitive.content } }.getOrNull()
                     if (active != null) { status(uuid) { it.copy(capabilities = active) }; log(LogLevel.INFO, "${name(uuid)} capabilities: ${active.joinToString()}") }

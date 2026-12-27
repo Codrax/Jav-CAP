@@ -24,3 +24,5 @@ tmp/
 temp/
 .cache/
 cache/
+cap-notifications.json
+cap-notifications.json.tmp

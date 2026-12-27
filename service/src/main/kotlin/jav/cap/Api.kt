@@ -65,6 +65,8 @@ class ClientApi(
     private val register: (uuid: String, name: String, key: String) -> String = { _, _, _ -> throw IllegalStateException("registration is off") },
     /** DELETE /clients/<uuid>: removes the device from cap.conf (Main applies it at once). False = not there. */
     private val unregister: (uuid: String) -> Boolean = { throw IllegalStateException("removing devices is off") },
+    /** What devices pushed (GET /notifications, POST /notifications/clear). */
+    private val notes: NotificationBucket = NotificationBucket(null),
 ) {
     /** [device]: logged in as a registered device (its pairing key), null = with the password. */
     private data class Session(val expiresAt: Long, val from: String, val device: String? = null)
@@ -164,6 +166,20 @@ class ClientApi(
             path == "/unknown" && method == "GET" ->
                 send(ex, 200, LinkJson.encodeToJsonElement(ListSerializer(UnknownDevice.serializer()), hub.unknown.value))
             parts.firstOrNull() == "brains" -> brainsApi(ex, parts, method)
+            path == "/notifications" && method == "GET" -> {
+                val q = ex.rawQuery.orEmpty().split('&').filter { '=' in it }.associate { it.substringBefore('=') to java.net.URLDecoder.decode(it.substringAfter('='), Charsets.UTF_8) }
+                val list = notes.list(q["since"]?.toLongOrNull() ?: 0, q["source"]?.ifBlank { null })
+                send(ex, 200, buildJsonObject {
+                    put("items", LinkJson.encodeToJsonElement(ListSerializer(Notification.serializer()), list))
+                    put("last", JsonPrimitive(notes.last))
+                })
+            }
+            path == "/notifications/clear" && method == "POST" -> {
+                val b = runCatching { LinkJson.parseToJsonElement(ex.body.decodeToString()).jsonObject }.getOrNull() ?: JsonObject(emptyMap())
+                val ids = (b["ids"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { it.jsonPrimitive.longOrNull }?.toSet()
+                val n = notes.clear(b["upTo"]?.jsonPrimitive?.longOrNull, ids)
+                send(ex, 200, obj("ok" to true, "cleared" to n))
+            }
             path == "/knowledge" && method == "GET" -> knowledge(ex, ex.rawQuery.orEmpty()
                 .split('&').firstOrNull { it.startsWith("hash=") }?.substringAfter('=')?.let { java.net.URLDecoder.decode(it, Charsets.UTF_8) }.orEmpty())
             parts.size == 2 && parts[0] == "clients" && method == "DELETE" -> {

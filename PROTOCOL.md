@@ -73,3 +73,14 @@ POST /client/brains/claim  {id, score}      → {lead, winner, winnerName, claim
 **Wake referee** (`/brains/claim`, `id` = the brain's device uuid): every brain that heard the wake word claims it
 with the wake word's score. Claims within 400 ms of the first are one round; the highest score leads (ties: the
 earliest), the others stay out of that conversation. A brain with no other Jav linked leads at once.
+
+## Notifications (the bucket)
+Devices push what's new for the owner (Jav-Email: new mail, Jav-Matrix: new chat messages) as a link event
+`{"t":"event","action":"notification","data":{source, title, text?, key?, at?}}` (Jav-DCM `DcmEngine.notify`). The proxy
+keeps them in `cap-notifications.json` (private, beside cap.conf): the newest 500, none older than 7 days, one per
+(device, key).
+```
+GET  /client/notifications?since=<id>&source=<cap>?  → {"items":[{id, device, deviceName, source, title, text, at, key}], "last": <newest id>}
+POST /client/notifications/clear {upTo?: id, ids?: [id]} → {"ok":true,"cleared":n}   (no body = all)
+```
+The brains read them for "check my notifications" / a recap when the owner is back, and clear what was said.

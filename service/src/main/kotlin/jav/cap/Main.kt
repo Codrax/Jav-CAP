@@ -50,6 +50,11 @@ fun main(args: Array<String>) {
     initial.warnings.forEach { log.add(LogLevel.WARN, "cap.conf $it") }
 
     val hub = DeviceHub(identity, log::add)
+    // The notification bucket (owner): what the email / Matrix modules push, for the brains' recaps.
+    val notes = NotificationBucket(File(file.parentFile, "cap-notifications.json"))
+    hub.onNotification = { uuid, name, data ->
+        notes.add(uuid, name, data)?.let { log.add(LogLevel.INFO, "notification from $name: ${it.title}") }
+    }
     hub.start(initial)
     val api = ClientApi(identity, hub, { config.value }, log::add, File(file.parentFile, "cap-audit.log"),
         register = { uuid, name, key ->
@@ -61,6 +66,7 @@ fun main(args: Array<String>) {
         unregister = { uuid ->
             CapRegister.unregister(file, uuid).also { if (it) CapConfigFile.load(file).first.let { c -> config.value = c; hub.apply(c) } }
         },
+        notes = notes,
     )
     api.start(initial.host, initial.port)
     log.add(LogLevel.INFO, "${initial.devices.size} device(s) in cap.conf")

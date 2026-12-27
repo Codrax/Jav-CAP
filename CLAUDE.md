@@ -52,4 +52,6 @@ java -cp "$(./gradlew -q :service:printClasspath | tail -1)" jav.cap.MainKt --co
 - **Removing devices** (owner: Javy's Settings → Proxy → Manage clients): `DELETE /clients/<uuid>` with a password login
   (403 for a device login), `CapRegister.unregister` drops the `[uuid]` section (and its "# registered by a client" line),
   applied at once (the link closes), audited as `remove`.
-
+- **Notification bucket** (owner: "notification buckets … part of the proxy"): `NotificationBucket` (Notifications.kt),
+  fed by devices' `notification` link events (Hub.onNotification), `GET /notifications` + `POST /notifications/clear`;
+  `cap-notifications.json` is private (gitignored). NotificationsTest.
